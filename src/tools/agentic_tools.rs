@@ -585,8 +585,11 @@ impl Tool for AgenticRun {
          session. On 2026r3.x, where Xojo \
          reloads edited files itself, it drops XojoRunProject.txt into the project folder \
          instead and reads back XojoCompileErrors.txt; compile_only is not available there. \
-         If neither answers, Agentic Mode is off, the project is not open, or something \
-         holds the IDE's scripting connection, and the call fails saying so. While an \
+         If neither answers, the call fails saying so: on 2026r3.x Agentic Mode is off or \
+         the project is not open, on 2026r4 the agent server is unreachable, or something \
+         holds the IDE's scripting connection. On 2026r4 File > Agentic Mode must be on as \
+         well: with it off the agent server still accepts requests, but Xojo reports no \
+         compile result, and the call says that nothing came back. While an \
          earlier IDE request is still unanswered (a build, or a dialog waiting for a \
          click), Agentic Mode is paused, so the call fails at once instead. Agentic Mode is \
          the user's opt-in to having the project run to check edits, so this may be called \
@@ -684,18 +687,32 @@ impl Tool for AgenticRun {
                  {STACK}:\n{}\nEnd the run with stop_project.",
                 stack.trim()
             )),
+            // With File > Agentic Mode off the server still accepts every request,
+            // but Xojo writes no compile report (seen on 2026r4).
+            Ok(ServerOutcome::Quiet) if compile_only => ToolResult::failure(format!(
+                "{notes}No result: Xojo accepted the compile request but wrote no \
+                 {COMPILE_REPORT} within {} s. A finished compile always writes one, even a \
+                 clean one, unless File > Agentic Mode is off for the project: the agent \
+                 server keeps answering then, but nothing is reported. Ask the user to turn \
+                 it on (get_project_info shows only the saved setting), then run this \
+                 again. Otherwise the project is large (raise wait_seconds) or the IDE is \
+                 showing a dialog.",
+                wait.as_secs()
+            )),
             Ok(ServerOutcome::Quiet) => ToolResult::success(format!(
-                "{notes}Xojo accepted the request, but neither a compile report nor a new \
-                 debug app appeared within {} s. If the project is large, run again with a \
-                 higher wait_seconds; otherwise look at the IDE, which may be showing a \
-                 dialog.{reminder}",
+                "{notes}Outcome unknown: Xojo accepted the request, but neither a compile \
+                 report nor a new debug app appeared within {} s. If File > Agentic Mode is \
+                 off for the project, a compile error is reported nowhere and this is all \
+                 that comes back, so ask the user to check it is on (get_project_info shows \
+                 only the saved setting). Otherwise the project is large (run again with a \
+                 higher wait_seconds) or the IDE is showing a dialog.{reminder}",
                 wait.as_secs()
             )),
             Err(AgentError::Failed(why)) => ToolResult::failure(format!("{notes}{why}")),
             Err(AgentError::Unreachable(why)) if compile_only => ToolResult::failure(format!(
                 "compile_only needs the agent server of Xojo 2026r4 or later, and none \
-                 answered ({why}). Check that the project is open and File > Agentic Mode \
-                 is on, or leave compile_only out on 2026r3.x."
+                 answered ({why}). Check that Xojo 2026r4 or later is running and its agent \
+                 server is on, or leave compile_only out on 2026r3.x."
             )),
             Err(AgentError::Unreachable(why)) => self.run_by_file(&dir, wait, &why),
         }
@@ -712,9 +729,9 @@ impl AgenticRun {
             Ok(RunOutcome::NotPickedUp) => ToolResult::failure(format!(
                 "Xojo is not answering either Agentic Mode route. No agent server (Xojo \
                  2026r4 and later): {server_gone}. And {RUN_TRIGGER} (2026r3.x) was not \
-                 picked up within {} s. So Agentic Mode is not on for this project, the \
-                 project is not open, or the IDE is busy; on 2026r4 the agent server may \
-                 also be stopped or set to another port in Xojo's settings. Another program \
+                 picked up within {} s. On 2026r3.x that means Agentic Mode is not on for this \
+                 project, the project is not open, or the IDE is busy; on 2026r4 the agent \
+                 server is stopped or set to another port in Xojo's settings. Another program \
                  connected to the IDE's scripting socket blocks both routes too. Turn the \
                  mode on with File > Agentic Mode (Xojo 2026r3+), or use run_project.",
                 PICKUP_BUDGET.as_secs()
@@ -799,7 +816,7 @@ impl Tool for AgenticReload {
             Err(AgentError::Failed(why)) => ToolResult::failure(why),
             Err(AgentError::Unreachable(why)) => ToolResult::failure(format!(
                 "Nothing reloaded: Xojo's agent server did not answer ({why}). It exists \
-                 from Xojo 2026r4, with the project open and File > Agentic Mode on. On \
+                 from Xojo 2026r4 and may be stopped or on another port in Xojo's settings. On \
                  2026r3.x Agentic Mode reloads edited files by itself; outside Agentic Mode \
                  use revert_project."
             )),

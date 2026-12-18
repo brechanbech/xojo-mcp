@@ -412,8 +412,14 @@ agentic_run(reload: "Window1, Module1")              reload, compile, run
 - If the app stops in the debugger straight after launch (an exception in
   `App.Opening`, say), `agentic_run` fails and returns Xojo's `XojoStack.json`,
   which names where it stopped.
-- If the agent server does not answer (Agentic Mode is off, or the server is
-  stopped or on another port), `agentic_run` falls back to the 2026r3 request file
+- **The agent server answers even when File > Agentic Mode is off, but Xojo
+  then reports nothing** (seen on 2026r4): a clean run still launches the app,
+  while a compile check, or a run with a compile error, is accepted and never
+  produces a report. `agentic_run` waits out `wait_seconds` and says that
+  nothing came back; `compile_only` fails. `get_project_info` shows only the
+  saved setting, so when this happens ask the user to check the menu item.
+- If the agent server does not answer (it is stopped or on another port, or
+  Xojo is not running), `agentic_run` falls back to the 2026r3 request file
   and, when that is not taken either, fails and says so. `project_dir` lets
   both tools work when the IDE's scripting socket is unavailable.
 - In read-only mode `agentic_reload` and the `reload` argument are not offered,
