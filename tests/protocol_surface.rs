@@ -30,6 +30,7 @@ const MUTATING: &[&str] = &[
     "create_project_item",
     "revert_project",
     "save_project",
+    "agentic_reload",
     "run_ide_script",
 ];
 

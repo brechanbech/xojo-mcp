@@ -105,6 +105,13 @@ pub trait Tool: Send + Sync {
         &[]
     }
 
+    /// The hints for the form read-only mode lists, with the `write_args` gone.
+    /// For a get/set tool that form only observes, which is the default. A
+    /// tool whose remaining half still acts overrides this.
+    fn reduced_annotations(&self) -> ToolAnnotations {
+        ToolAnnotations::read_only(self.annotations().title)
+    }
+
     /// The MCP behaviour hints sent with this tool in `tools/list`. There is no
     /// default: every tool states them, because a client falls back to the
     /// spec's defaults -- destructive and open-world -- for any it leaves out.
@@ -279,7 +286,7 @@ pub fn tool_to_json(tool: &dyn Tool, read_only: bool) -> Value {
     }
 
     let annotations = if reads_only {
-        ToolAnnotations::read_only(tool.annotations().title)
+        tool.reduced_annotations()
     } else {
         tool.annotations()
     };

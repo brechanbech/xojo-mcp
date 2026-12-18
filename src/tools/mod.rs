@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::mcp::tool::{Tool, ToolContext, ToolResult};
 
-/// Return all 31 tools.
+/// Return all 32 tools.
 pub fn all_tools() -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(ide_tools::ListProjectItems),
@@ -38,6 +38,7 @@ pub fn all_tools() -> Vec<Box<dyn Tool>> {
         Box::new(ide_tools::AnalyzeProject),
         Box::new(ide_tools::DebugControl),
         Box::new(agentic_tools::AgenticRun),
+        Box::new(agentic_tools::AgenticReload),
         Box::new(format_tools::ScaffoldCodeBlock),
         Box::new(format_tools::LintProjectFile),
         Box::new(doc_tools::SearchDocs::new()),
@@ -88,6 +89,23 @@ pub fn extract_response(response: &Value) -> ToolResult {
     }
 }
 
+/// Undo the shell escaping of the IDE's `ProjectShellPath`, which puts a
+/// backslash before a space, a hyphen and other characters a shell would act
+/// on (`/Users/me/My\ App/x\-1.xojo_project`). The file system wants the path
+/// without them. A backslash that is part of a file name arrives doubled.
+pub fn unescape_shell_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut chars = path.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            out.extend(chars.next());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Get a string argument, returning the default if not present.
 pub fn arg_str<'a>(args: &'a HashMap<String, Value>, name: &str, default: &'a str) -> &'a str {
     args.get(name).and_then(|v| v.as_str()).unwrap_or(default)
@@ -119,7 +137,7 @@ fn truncate_for_error(s: &str, cap: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{all_tools, truncate_for_error};
+    use super::{all_tools, truncate_for_error, unescape_shell_path};
     use std::collections::HashSet;
 
     #[test]
@@ -194,6 +212,16 @@ mod tests {
             .map(|t| t.name())
             .collect();
         assert_eq!(open, ["run_ide_script"]);
+    }
+
+    #[test]
+    fn a_shell_path_loses_its_escapes() {
+        assert_eq!(
+            unescape_shell_path(r"/Users/me/My\ App/x\-1/A\\B.xojo_project"),
+            r"/Users/me/My App/x-1/A\B.xojo_project"
+        );
+        assert_eq!(unescape_shell_path("/plain/path"), "/plain/path");
+        assert_eq!(unescape_shell_path("trailing\\"), "trailing");
     }
 
     #[test]

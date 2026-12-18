@@ -23,8 +23,8 @@ impl Tool for ListProjectItems {
     fn description(&self) -> &'static str {
         "Lists the project items directly under a location in the open Xojo project's \
          Navigator, as tab-separated names: the top level (App, windows, classes, modules, \
-         folders) when location is empty, or what a folder holds. On Xojo 2026r3 an item's \
-         members (methods, properties, constants, events) are not listed; read them from its \
+         folders) when location is empty, or what a folder holds. On Xojo 2026r3 and later an \
+         item's members (methods, properties, constants, events) are not listed; read them from its \
          .xojo_code or .xojo_window file, in the folder get_project_info names. A location \
          with nothing listable under it, or one that does not exist, returns a message saying \
          so rather than an error. Needs the Xojo IDE running with the project open."
@@ -51,8 +51,8 @@ impl Tool for ListProjectItems {
         if !result.is_error && result.output == EMPTY_REPLY {
             return ToolResult::success(format!(
                 "Nothing listed under '{location}'. Either it holds no project items, or the \
-                 path does not exist; on Xojo 2026r3 members (methods, properties, constants, \
-                 events) are never listed here, so read them from the item's file on disk."
+                 path does not exist; on Xojo 2026r3 and later members (methods, properties, \
+                 constants, events) are never listed here, so read them from the item's file on disk."
             ));
         }
         result
@@ -926,23 +926,43 @@ Print info"#;
         }
         // Post-process: derive project directory from the Project: line, and
         // read the Agentic Mode flag the IDE saves into the manifest.
-        let mut output = result.output.clone();
+        // ProjectShellPath is escaped for a shell; everything after this, the
+        // caller included, wants the path the file system knows.
+        let mut output = String::new();
+        let mut project = None;
+        // 2026r4 replaced Agentic Mode's reload-on-edit with an agent server.
+        let mut agent_server = false;
         for line in result.output.lines() {
+            if !output.is_empty() {
+                output.push('\n');
+            }
             if let Some(path) = line.strip_prefix("Project: ") {
-                let path = std::path::Path::new(path.trim());
-                if let Some(parent) = path.parent() {
-                    output.push('\n');
-                    output.push_str(&format!("Project Directory: {}", parent.display()));
-                }
-                if let Ok(manifest) = std::fs::read_to_string(path) {
-                    let mode = if crate::tools::agentic_tools::agentic_mode_saved(&manifest) {
-                        "on (as of the last save) — Xojo reloads files edited on disk; use agentic_run to compile"
-                    } else {
-                        "off (as of the last save)"
-                    };
-                    output.push_str(&format!("\nAgentic Mode: {mode}"));
-                }
-                break;
+                let path = unescape_shell_path(path.trim());
+                output.push_str(&format!("Project: {path}"));
+                project = Some(path);
+            } else {
+                output.push_str(line);
+            }
+            if let Some(version) = line.strip_prefix("Xojo Version: ") {
+                agent_server = version.trim().parse::<f64>().is_ok_and(|v| v >= 2026.04);
+            }
+        }
+        if let Some(path) = &project {
+            let path = std::path::Path::new(path);
+            if let Some(parent) = path.parent() {
+                output.push('\n');
+                output.push_str(&format!("Project Directory: {}", parent.display()));
+            }
+            if let Ok(manifest) = std::fs::read_to_string(path) {
+                let on = crate::tools::agentic_tools::agentic_mode_saved(&manifest);
+                let mode = if on && agent_server {
+                    "on (as of the last save) — Xojo does not reload files edited on disk: name them in agentic_run's reload, or call agentic_reload; use agentic_run to compile"
+                } else if on {
+                    "on (as of the last save) — Xojo reloads files edited on disk; use agentic_run to compile"
+                } else {
+                    "off (as of the last save)"
+                };
+                output.push_str(&format!("\nAgentic Mode: {mode}"));
             }
         }
         ToolResult::success(output)
@@ -970,8 +990,9 @@ impl Tool for RevertProject {
          discarded, the user's included, so ask the user before calling it; the IDE may also \
          show a prompt they must accept. Use it after editing .xojo_code or .xojo_window \
          files on disk, and do not save_project in between, which would overwrite those \
-         edits. Not needed in an Agentic Mode project, where Xojo reloads edited files by \
-         itself. Needs the Xojo IDE running with the project open."
+         edits. In an Agentic Mode project it is not needed: Xojo 2026r3.x reloads edited \
+         files by itself, and on 2026r4 and later agentic_reload reloads them without closing \
+         the project. Needs the Xojo IDE running with the project open."
     }
     fn parameters(&self) -> &[ToolParam] {
         &[]
@@ -1017,7 +1038,7 @@ impl Tool for SaveProject {
         if path_result.is_error {
             return path_result;
         }
-        let project_path = path_result.output.trim().to_string();
+        let project_path = unescape_shell_path(path_result.output.trim());
         if project_path.is_empty() {
             return ToolResult::failure(
                 "ProjectShellPath was empty — is a project open in the Xojo IDE?",

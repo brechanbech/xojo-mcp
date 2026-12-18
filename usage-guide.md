@@ -25,10 +25,11 @@ If several Xojo IDEs are running side by side, each was started with its own `XO
 xmcp may be running in **read-only mode** (started with `--read-only` or
 `XMCP_READ_ONLY=1`). When it is, the tools that modify the project —
 `set_code`, `edit_code`, `set_selected_text`, `set_declaration`,
-`create_project_item`, `revert_project`, `save_project`, and `run_ide_script` —
-are not listed and cannot be called. `property_value`, `constant_value` and
+`create_project_item`, `revert_project`, `save_project`, `agentic_reload`, and
+`run_ide_script` — are not listed and cannot be called. `property_value`, `constant_value` and
 `get_item_description` stay available for reading only: they are listed
-without `value`, and a call that passes `value` is refused. If you don't see those
+without `value`, and a call that passes `value` is refused. `agentic_run` is listed
+without `reload` in the same way. If you don't see those
 tools, the user has intentionally opened the project for browsing, building,
 running, and analysis only. Do not try to work around this or ask the user to
 disable it unless they bring it up; help them within the read tools available.
@@ -37,11 +38,11 @@ disable it unless they bring it up; help them within the read tools available.
 
 ## What xmcp can do
 
-xmcp gives you direct control over the Xojo IDE via 31 tools:
+xmcp gives you direct control over the Xojo IDE via 32 tools:
 
 - **Navigate**: `list_project_items`, `get_current_location`, `select_project_item`
 - **Read/write code**: `get_code`, `set_code`, `edit_code`, `get_selected_text`, `set_selected_text`
-- **Build and run**: `build_project`, `run_project`, `stop_project`, and `agentic_run` — run an Agentic Mode project and get its real compile errors back (Xojo 2026r3+, see "Agentic Mode projects")
+- **Build and run**: `build_project`, `run_project`, `stop_project`, and for Agentic Mode projects (Xojo 2026r3+, see "Agentic Mode projects") `agentic_run` — run or compile-check the project and get its real compile errors back — and `agentic_reload` — make Xojo 2026r4+ re-read files edited on disk
 - **Analyze**: `analyze_project` — compile-check the whole project or just the selected item without building
 - **Create items**: `create_project_item`, then `set_declaration` to name and type it — `NewProperty` and `NewMethod` create a *blank, untyped* member, and `set_declaration` is the half that gives it a name, type, scope and parameters. The two work as consecutive tool calls: the newly created item stays current between them, so `set_declaration` needs no `location`. Verified on Xojo 2026r2.1 — `create_project_item` reported `Window1.Untitled`, and a separate `set_declaration` call turned it into `Window1.UserName`. Pass `location` only when editing the declaration of something that already exists
 - **Inspect and modify**: `get_item_description`, `constant_value`, `get_project_info`, `revert_project`, `save_project`
@@ -204,7 +205,7 @@ first.
 
 5. **Reload in the IDE**
    Ask the user for permission, then call `revert_project`. The user may see a confirmation prompt in the IDE — they need to accept it.
-   **Skip this step in an Agentic Mode project** — Xojo reloads the file by itself (see "Agentic Mode projects" below).
+   **In an Agentic Mode project, do not use `revert_project`**: Xojo 2026r3.x reloads the file by itself, and on 2026r4 and later you reload it with `agentic_reload` or `agentic_run`'s `reload`, which needs no permission each time (see "Agentic Mode projects" below).
 
 ### Why this matters — two silent failure modes
 
@@ -335,44 +336,88 @@ order. Kinds not listed are not checked.
 
 ## Agentic Mode projects (Xojo 2026r3+)
 
-In Agentic Mode (File > Agentic Mode in Xojo 2026r3 and later) the IDE watches
-the project folder and reloads any file that changes on disk. `get_project_info`
-reports `Agentic Mode: on` when the saved project has it enabled. The rules
-change in five ways:
+Agentic Mode (File > Agentic Mode) is the user's opt-in to an agent editing the
+project's files on disk and running the project to check its work.
+`get_project_info` reports `Agentic Mode: on` when the saved project has it
+enabled, and says which of the two behaviours below applies. They differ by
+Xojo release, and the difference decides what you must do after a file edit:
 
-- **No `revert_project` after a file edit.** The reload happens by itself,
-  within a few seconds. Do not call `revert_project` for it.
-- **A disk edit wins, silently, for the whole file.** The reload replaces
-  everything the IDE holds for that file and discards any unsaved IDE edit in it
-  — in *any* member, not just the one you changed, and with no prompt. Verified
-  on 2026r3: a disk edit to a constant in `App.xojo_code` wiped an unsaved edit
-  to a method in the same file. Two consequences:
+| | Xojo 2026r3, 2026r3.1 | Xojo 2026r4 and later |
+| --- | --- | --- |
+| File edited on disk | Xojo reloads it by itself within a few seconds | **Nothing happens until you reload it**: `agentic_reload`, or `agentic_run`'s `reload` |
+| How `agentic_run` reaches Xojo | A request file in the project folder | The IDE's agent server (HTTP, this machine only, port 14737 unless changed) |
+| Compile without running | Not available | `agentic_run` with `compile_only` |
+| Warnings | Not reported | Listed by a `compile_only` check |
+
+Rules for both:
+
+- **No `revert_project` after a file edit.** It closes and reopens the project,
+  which Agentic Mode makes unnecessary.
+- **Compile with `agentic_run`.** It asks Xojo to run the project and returns
+  the real compiler errors, with locations; `run_project` cannot see those.
+  Because Agentic Mode is the user's opt-in, `agentic_run` may be used to verify
+  your edits without asking each time. A clean run launches the app in the
+  debugger: stop it with `stop_project` unless the user wants it running. Error
+  lines read `<location>, line <n>: <message>: <source line>`; line numbers
+  count from the first line of the method body, and control events are named
+  without the `Controls` segment (`Window1.Button1.Pressed`), which the IDE
+  tools need (`Window1.Controls.Button1.Pressed`).
+- **A reload wins, silently, for the whole file.** It replaces everything the
+  IDE holds for that file and discards any unsaved IDE edit in it — in *any*
+  member, not just the one you changed, and with no prompt. Verified on 2026r3:
+  a disk edit to a constant in `App.xojo_code` wiped an unsaved edit to a method
+  in the same file. Two consequences:
   - Use one channel per file. If you changed items with `set_code` /
     `edit_code` and now need to edit the same file on disk, call `save_project`
     first, or your IDE-side changes are lost.
-  - The user's unsaved typing is just as exposed. Before editing a file on disk
-    that the user may have open, ask them to save.
-- **Compile with `agentic_run`.** It asks Xojo to run the project and returns
-  the real compiler errors, with locations; `run_project` cannot see those.
-  Agentic Mode is the user's opt-in to having the agent run the project to check
-  its work, so `agentic_run` may be used to verify your edits without asking
-  each time. A clean run launches the app in the debugger: stop it with
-  `stop_project` unless the user wants it running. Error lines read
-  `<location>, line <n>: <message>`; line numbers count from the first line of
-  the method body, and control events are named without the `Controls` segment
-  (`Window1.Button1.Pressed`), which the IDE tools need
-  (`Window1.Controls.Button1.Pressed`).
-- **An unfinished IDE request pauses Agentic Mode (Xojo 2026r3.1+).** While
-  a connection to the IDE's scripting socket is open, Xojo neither reloads
-  edited files nor takes a run request. xmcp holds a connection open only
-  while the IDE still owes it an answer (a long build, or a dialog waiting for
-  a click), and `agentic_run` then fails at once and says so. Disk edits made
-  meanwhile are not lost: Xojo reloads them once the connection closes.
-  Verified on 2026r3.1.
+  - The user's unsaved typing is just as exposed. Before editing (2026r3.x) or
+    reloading (2026r4) a file the user may have open, ask them to save.
+- **An unfinished IDE request pauses Agentic Mode.** While a connection to the
+  IDE's scripting socket is open, 2026r3.1 neither reloads edited files nor
+  takes a run request, and 2026r4's agent server refuses every command. xmcp
+  holds a connection open only while the IDE still owes it an answer (a long
+  build, or a dialog waiting for a click); `agentic_run` and `agentic_reload`
+  then fail at once and say so. Try again when that request has finished.
 - **New project items still go through the IDE.** Xojo's own `XOJO-CODING.md`
   tells agents to add new items to the `.xojo_project` manifest by hand. Don't:
   use `create_project_item`, which lets the IDE assign the item's ID. The rule
   that the manifest is never hand-edited stands in Agentic Mode.
+
+### On Xojo 2026r4 and later: reload what you edit
+
+Xojo 2026r4 compiles, shows and saves the copy of each item it holds in memory,
+and no longer notices a file changing on disk. Verified on 2026r4: an edited
+file was still unread 25 seconds later, and a compile reported the old code's
+errors until the item was reloaded. So after every direct file edit:
+
+```
+edit Window1.xojo_window and Module1.xojo_code on disk
+lint_project_file(...)                               for each
+agentic_run(reload: "Window1, Module1")              reload, compile, run
+```
+
+- `reload` (and `agentic_reload`'s `items`) takes project item names or file
+  names, comma-separated. `*`, or `agentic_reload` with no items, reloads the
+  whole project; that is needed after a change to Build Automation, and it
+  stops a running app first.
+- Reloading an item ends a running debug session (seen on 2026r4), so expect
+  the app to be gone after `agentic_reload`.
+- Use `agentic_run(compile_only: true, reload: ...)` to check for errors and
+  warnings without launching the app.
+- **Until you reload, both silent failure modes of ordinary projects apply**:
+  a run uses the old code, and `save_project` (or the user's Cmd+S) writes the
+  IDE's old copy over your edit. Reload straight after editing, before anything
+  else touches the project. When `agentic_run` is called without `reload` it
+  says that disk edits are not part of its result.
+- If the app stops in the debugger straight after launch (an exception in
+  `App.Opening`, say), `agentic_run` fails and returns Xojo's `XojoStack.json`,
+  which names where it stopped.
+- If the agent server does not answer (Agentic Mode is off, or the server is
+  stopped or on another port), `agentic_run` falls back to the 2026r3 request file
+  and, when that is not taken either, fails and says so. `project_dir` lets
+  both tools work when the IDE's scripting socket is unavailable.
+- In read-only mode `agentic_reload` and the `reload` argument are not offered,
+  because a reload discards unsaved IDE edits; `agentic_run` itself still works.
 
 ---
 
@@ -487,7 +532,8 @@ Always wait for the user's answer before proceeding. Asking a question and then 
 
 In an Agentic Mode project, `agentic_run` sees what `run_project` cannot: it
 returns the compiler's error list, with locations, instead of a bare launch
-message. Runtime exceptions stay invisible to both.
+message. Runtime exceptions stay invisible to both, except that on Xojo 2026r4
+`agentic_run` reports an app that stops in the debugger straight after launch.
 
 ### build_project reliability
 

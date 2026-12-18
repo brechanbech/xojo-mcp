@@ -153,7 +153,7 @@ To enable verbose logging (written to stderr, visible in the Claude Code MCP log
 
 1. Start the Xojo IDE and open a project
 2. Start a Claude Code session in the project directory
-3. Claude will automatically discover the 31 xmcp tools and the usage guide
+3. Claude will automatically discover the 32 xmcp tools and the usage guide
 
 ### 4. Download Xojo documentation (recommended)
 
@@ -242,7 +242,7 @@ regardless of anything typed into the conversation. Neither the user nor the ass
 
 ### What Read-only mode blocks
 
-Read-only mode blocks the eight tools that can modify the project:
+Read-only mode blocks the nine tools that can modify the project:
 
 | Tool | What it would otherwise do |
 | --- | --- |
@@ -253,6 +253,7 @@ Read-only mode blocks the eight tools that can modify the project:
 | `create_project_item` | Add a new class, module, window, or other item |
 | `revert_project` | Discard unsaved changes back to the last save |
 | `save_project` | Write the project's current in-memory state to disk |
+| `agentic_reload` | Replace what the IDE holds with the files on disk, discarding unsaved changes |
 | `run_ide_script` | Run an arbitrary IDE script, which can do any of the above and more |
 
 `run_ide_script` is blocked even though it is often used just to read. An IDE script can
@@ -272,6 +273,10 @@ Three more tools both read and write, and read-only mode keeps only their read:
 Each of these reads when called without `value` and writes when called with it. In
 read-only mode they are listed without the `value` parameter, and any call that passes
 `value`, even as `null`, is refused.
+
+`agentic_run` is treated the same way for its `reload` argument, which discards unsaved
+changes as `agentic_reload` does. In read-only mode it is listed without `reload` and still
+compiles and runs the project.
 
 ### Tool annotations
 
@@ -425,7 +430,7 @@ Notable differences:
 
 ## Tools
 
-xmcp exposes 31 tools across six categories:
+xmcp exposes 32 tools across six categories:
 
 **IDE tools (22):** list_project_items, get_current_location, select_project_item,
 get_code, set_code, edit_code, get_selected_text, set_selected_text, build_project,
@@ -437,10 +442,12 @@ set_declaration, analyze_project, debug_control
 
 **Debug tools (2):** get_debug_log, get_system_log
 
-**Agentic Mode (1):** agentic_run — runs a project that has Xojo 2026r3's Agentic Mode on and
-returns its compile errors with locations. It works through files in the project folder, not
-the IDE socket, so it can be pointed at a project with `project_dir` even when the socket is
-unavailable.
+**Agentic Mode (2):** agentic_run, agentic_reload — for a project that has Agentic Mode on (Xojo
+2026r3 and later). agentic_run runs the project, or only compiles it, and returns its compile
+errors with locations. agentic_reload makes the IDE re-read files edited on disk, which Xojo
+2026r4 no longer does by itself. On 2026r4 both talk to the IDE's local agent server; on
+2026r3.x agentic_run uses a request file in the project folder. Neither needs the IDE socket,
+so they can be pointed at a project with `project_dir` even when the socket is unavailable.
 
 **Project-file tools (2):** scaffold_code_block, lint_project_file — write a correctly
 formatted `#tag` block for a `.xojo_code` or `.xojo_window` file, and check such a file after

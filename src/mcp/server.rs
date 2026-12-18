@@ -371,6 +371,7 @@ mod tests {
         "create_project_item",
         "revert_project",
         "save_project",
+        "agentic_reload",
         "run_ide_script",
     ];
 
@@ -478,6 +479,31 @@ mod tests {
             );
             assert_eq!(tool["annotations"]["readOnlyHint"], false, "{name}");
         }
+    }
+
+    #[test]
+    fn read_only_mode_keeps_agentic_run_without_its_reload() {
+        // What is left still runs the app, so it must not be hinted read-only.
+        let ro = server(true);
+        let tool = listed(&ro, "agentic_run");
+        assert!(tool["inputSchema"]["properties"].get("reload").is_none());
+        assert!(
+            tool["inputSchema"]["properties"]
+                .get("project_dir")
+                .is_some()
+        );
+        assert_eq!(tool["annotations"]["readOnlyHint"], false);
+
+        let req = JsonRpcRequest {
+            id: Some(json!(1)),
+            method: Some("tools/call".into()),
+            params: Some(json!({
+                "name": "agentic_run",
+                "arguments": { "project_dir": "/nowhere", "reload": "App" }
+            })),
+        };
+        let resp = ro.handle_tools_call(&json!(1), &req);
+        assert!(resp.error.is_some(), "a reload must be refused read-only");
     }
 
     #[test]
